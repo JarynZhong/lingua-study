@@ -221,6 +221,11 @@ function savedTranslations(example) {
     return !match || match[1] !== source || match[2].trim() !== text;
   }).join('\n');
 }
+$('#clearSearch').onclick = () => {
+  $('#search').value = '';
+  renderGrammar();
+  $('#search').focus();
+};
 function renderGrammar(){
   renderWords();
   const q=$('#search').value.trim().toLowerCase();db.grammar.forEach(syncExamples);
@@ -467,8 +472,14 @@ function wordEditor(value, wordId, field, label, query, index) {
 
 function renderWords() {
   const query = $('#search').value.trim().toLowerCase();
-  const words = wordsOnly || query ? db.words.filter(word => [word.text, word.meaning,
-    ...(Array.isArray(word.examples) ? word.examples.map(example => example.text) : [])
+  $('#clearSearch').hidden = !$('#search').value;
+  for (const word of db.words) {
+    if (Array.isArray(word.examples)) word.examples.forEach((example,index) => {
+      if (typeof example.note !== 'string') example.note = index === 0 ? String(word.meaning || '') : '';
+    });
+  }
+  const words = wordsOnly || query ? db.words.filter(word => [word.text, word.examples?.length ? '' : word.meaning,
+    ...(Array.isArray(word.examples) ? word.examples.map(example => [example.text,example.note].join(' ')) : [])
   ].join(' ').toLowerCase().includes(query)) : [];
   $('#grammarTable').hidden = wordsOnly;
   $('#wordSearchResults').hidden = !wordsOnly && !words.length;
@@ -480,21 +491,22 @@ function renderWords() {
       ${index === 0 ? `<td rowspan="${count}" class="word-title">
         ${wordEditor(word.text,word.id,'text','编辑生词',query)}
         <button type="button" data-word-audio="${esc(word.id)}" aria-label="朗读单词">◖))</button>
-        <button type="button" data-word-delete="${esc(word.id)}">移除生词</button></td>
-        <td rowspan="${count}">${wordEditor(word.meaning,word.id,'meaning','编辑释义',query)}</td>` : ''}
+        <button type="button" data-word-delete="${esc(word.id)}">移除生词</button></td>` : ''}
+      <td>${example ? wordEditor(example.note,word.id,'note','编辑说明',query,index)
+        : wordEditor(word.meaning,word.id,'meaning','编辑说明',query)}</td>
       <td class="word-example-cell">${example ? `<div class="word-example-line"><span aria-hidden="true">・</span>
         ${wordEditor(example.text,word.id,'example','编辑例句',query,index)}
         <button type="button" data-word-example-delete="${esc(word.id)}" data-example-index="${index}" aria-label="删除例句">×</button></div>` : ''}</td>
       <td>${example ? `<button type="button" data-word-example-audio="${esc(word.id)}" data-example-index="${index}" aria-label="朗读例句">◖))</button>` : ''}</td></tr>`).join('');
-    return rows + `<tr><td><button type="button" data-word-add-example="${esc(word.id)}">＋ 添加例句</button></td><td></td></tr>`;
+    return rows + `<tr><td></td><td><button type="button" data-word-add-example="${esc(word.id)}">＋ 添加例句</button></td><td></td></tr>`;
   }).join('') : `<tr><td colspan="4" class="empty">${query ? '没有匹配记录' : '还没有收藏单词。'}</td></tr>`;
 
   for (const cell of $$('#wordList [data-edit-word]')) cell.oninput = () => {
     const word = db.words.find(item => item.id === cell.dataset.editWord);
     if (!word) return;
     const field = cell.dataset.wordField;
-    const target = field === 'example' ? word.examples[Number(cell.dataset.exampleIndex)] : word;
-    const key = field === 'meaning' ? 'meaning' : 'text';
+    const target = (field === 'example' || field === 'note') ? word.examples[Number(cell.dataset.exampleIndex)] : word;
+    const key = field === 'meaning' ? 'meaning' : field === 'note' ? 'note' : 'text';
     const previous = target[key], previousLanguage = target.lang;
     target[key] = cell.innerText.replace(/\r/g, '');
     if (key === 'text') target.lang = speechLanguage(target.text);
@@ -516,7 +528,7 @@ function renderWords() {
   for (const button of $$('#wordList [data-word-add-example]')) button.onclick = () => {
     const word = db.words.find(item => item.id === button.dataset.wordAddExample);
     const previous = word.examples;
-    word.examples = [...(Array.isArray(previous) ? previous : []), {text:'',lang:''}];
+    word.examples = [...(Array.isArray(previous) ? previous : []), {text:'',lang:'',note: previous?.length ? '' : String(word.meaning || '')}];
     if (!persist()) {word.examples=previous;return;}
     renderWords();
     const editors = $$('#wordList [data-edit-word]').filter(cell =>
