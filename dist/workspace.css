@@ -126,3 +126,5 @@ body{margin:0;height:100dvh;overflow:hidden}aside{width:172px;padding:26px 14px}
 .shared-search #search{width:100%;padding-right:34px}
 #clearSearch{position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:22px;padding:0 6px;line-height:1.2;background:transparent;color:#5684a3}
 #clearSearch[hidden]{display:none}
+
+#showSentencesOnly[aria-pressed="true"]{background:#216a99;color:white}

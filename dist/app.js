@@ -200,7 +200,7 @@ async function detectExample(id,exampleId){
 function blankExample(){return {id:uid(),text:'',translation:'',language:'',detectedText:''}}
 function blankRow(){return {id:uid(),title:'',tag:'',note:'',examples:'',exampleItems:[blankExample()]}}
 function focusCell(id,col=0,exampleId){const cells=$$('#grammarList [contenteditable]').filter(el=>el.closest('tr').dataset.id===id);const cell=exampleId?cells.find(el=>el.dataset.example===exampleId&&Number(el.dataset.col)===col):cells.find(el=>Number(el.dataset.col)===col);cell?.focus()}
-function addRow(focus=true){const row=blankRow();db.grammar.push(row);persist();$('#search').value='';renderGrammar();if(focus)focusCell(row.id,0);return row}
+function addRow(focus=true){wordsOnly=false;sentencesOnly=false;updateCollectionButtons();const row=blankRow();db.grammar.push(row);persist();$('#search').value='';renderGrammar();if(focus)focusCell(row.id,0);return row}
 function highlightMatch(value, query) {
   if (!query) return esc(value);
   const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
@@ -229,7 +229,7 @@ $('#clearSearch').onclick = () => {
 function renderGrammar(){
   renderWords();
   const q=$('#search').value.trim().toLowerCase();db.grammar.forEach(syncExamples);
-  const gs=db.grammar.filter(g=>[...fields.map(k=>g[k]||''),...g.exampleItems.map(e=>e.note)].join(' ').toLowerCase().includes(q));
+  const gs=db.grammar.filter(g=>sentencesOnly ? g.tag==='lingua-sentence-collection' : (g.tag!=='lingua-sentence-collection' || !!q)).filter(g=>[...fields.map(k=>g[k]||''),...g.exampleItems.map(e=>e.note)].join(' ').toLowerCase().includes(q));
   $('#grammarList').innerHTML=gs.length?gs.map(g=>{
     const examples=normalizeExamples(g), links=linkedGrammars(g), name=grammarLabel(g);
     const rowCount=Math.max(1,examples.length,links.length), count=rowCount+1;
@@ -246,7 +246,7 @@ function renderGrammar(){
         : editorCell('note',example.note,1,g.id,example.id,'','语法说明',q)}</td><td class="example-cell">${content}${savedTranslations(example) ? `<details${q && savedTranslations(example).toLowerCase().includes(q) ? ' open' : ''}><summary>查看已保存译文</summary><div style="white-space:pre-wrap;overflow-wrap:anywhere;padding:6px 8px">${highlightMatch(savedTranslations(example),q)}</div></details>` : ''} </td>${grammarLinksCell(links[i])}<td class="pronunciation-cell">${audio}</td></tr>`;
     }).join('');
     return rows+`<tr class="add-example-row" data-id="${esc(g.id)}"><td></td><td><button data-add-example="${esc(g.id)}">＋ 添加例句</button></td><td class="grammar-links"><button type="button" data-link-grammar="${esc(g.id)}">＋ 关联语法</button></td><td></td></tr>`
-  }).join(''):`<tr><td colspan="5" class="empty">${q?'没有匹配记录':'点击「添加语法」开始记录。'}</td></tr>`;
+  }).join(''):`<tr><td colspan="5" class="empty">${q?'没有匹配记录':sentencesOnly?'还没有收藏句子。':'点击「添加语法」开始记录。'}</td></tr>`;
   bindGrammarLinks();
   bindItemSorting();
   $$('#grammarList [contenteditable]').forEach(cell=>{
@@ -458,10 +458,23 @@ fetch('/.auth/me', { cache: 'no-store' })
   .catch(() => {});
 
 let wordsOnly = false;
+let sentencesOnly = false;
+function updateCollectionButtons() {
+  $('#showWordsOnly').textContent = wordsOnly ? '返回语法' : '只看生词';
+  $('#showWordsOnly').setAttribute('aria-pressed',String(wordsOnly));
+  $('#showSentencesOnly').textContent = sentencesOnly ? '返回语法' : '只看句子';
+  $('#showSentencesOnly').setAttribute('aria-pressed',String(sentencesOnly));
+}
+$('#showSentencesOnly').onclick = () => {
+  sentencesOnly = !sentencesOnly;
+  wordsOnly = false;
+  updateCollectionButtons();
+  renderGrammar();
+};
 $('#showWordsOnly').onclick = () => {
   wordsOnly = !wordsOnly;
-  $('#showWordsOnly').textContent = wordsOnly ? '返回语法' : '只看生词';
-  $('#showWordsOnly').setAttribute('aria-pressed', String(wordsOnly));
+  sentencesOnly = false;
+  updateCollectionButtons();
   renderGrammar();
 };
 
@@ -478,11 +491,11 @@ function renderWords() {
       if (typeof example.note !== 'string') example.note = index === 0 ? String(word.meaning || '') : '';
     });
   }
-  const words = wordsOnly || query ? db.words.filter(word => [word.text, word.examples?.length ? '' : word.meaning,
+  const words = !sentencesOnly && (wordsOnly || query) ? db.words.filter(word => [word.text, word.examples?.length ? '' : word.meaning,
     ...(Array.isArray(word.examples) ? word.examples.map(example => [example.text,example.note].join(' ')) : [])
   ].join(' ').toLowerCase().includes(query)) : [];
   $('#grammarTable').hidden = wordsOnly;
-  $('#wordSearchResults').hidden = !wordsOnly && !words.length;
+  $('#wordSearchResults').hidden = sentencesOnly || (!wordsOnly && !words.length);
   $('#wordList').innerHTML = words.length ? words.map(word => {
     const examples = Array.isArray(word.examples) ? word.examples : [];
     const displayed = examples.length ? examples : [null];
@@ -724,6 +737,9 @@ function setGrammarLink(a,b,linked){
   }
 }
 function jumpToGrammar(id){
+  wordsOnly=false;
+  sentencesOnly=db.grammar.find(item=>item.id===id)?.tag==='lingua-sentence-collection';
+  updateCollectionButtons();
   $('#search').value='';
   renderGrammar();
   const row=$$('#grammarList .grammar-start').find(item=>item.dataset.id===id);
