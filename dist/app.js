@@ -199,7 +199,7 @@ async function detectExample(id,exampleId){
 }
 function blankExample(){return {id:uid(),text:'',translation:'',language:'',detectedText:''}}
 function blankRow(){return {id:uid(),title:'',tag:'',note:'',examples:'',exampleItems:[blankExample()]}}
-function focusCell(id,col=0,exampleId){const cells=$$('#grammarList [contenteditable]').filter(el=>el.closest('tr').dataset.id===id);const cell=exampleId?cells.find(el=>el.dataset.example===exampleId&&Number(el.dataset.col)===col):cells.find(el=>Number(el.dataset.col)===col);cell?.focus()}
+function focusCell(id,col=0,exampleId){const cells=$$(':is(#grammarList,#sentenceList) [contenteditable]').filter(el=>el.closest('tr').dataset.id===id);const cell=exampleId?cells.find(el=>el.dataset.example===exampleId&&Number(el.dataset.col)===col):cells.find(el=>Number(el.dataset.col)===col);cell?.focus()}
 function addRow(focus=true){wordsOnly=false;sentencesOnly=false;updateCollectionButtons();const row=blankRow();db.grammar.push(row);persist();$('#search').value='';renderGrammar();if(focus)focusCell(row.id,0);return row}
 function highlightMatch(value, query) {
   if (!query) return esc(value);
@@ -229,8 +229,8 @@ $('#clearSearch').onclick = () => {
 function renderGrammar(){
   renderWords();
   const q=$('#search').value.trim().toLowerCase();db.grammar.forEach(syncExamples);
-  const gs=db.grammar.filter(g=>sentencesOnly ? g.tag==='lingua-sentence-collection' : (g.tag!=='lingua-sentence-collection' || !!q)).filter(g=>[...fields.map(k=>g[k]||''),...g.exampleItems.map(e=>e.note)].join(' ').toLowerCase().includes(q));
-  $('#grammarList').innerHTML=gs.length?gs.map(g=>{
+  const gs=db.grammar.filter(g=>[...fields.map(k=>g[k]||''),...g.exampleItems.map(e=>e.note)].join(' ').toLowerCase().includes(q));
+  const renderRows = groups => groups.length ? groups.map(g=>{
     const examples=normalizeExamples(g), links=linkedGrammars(g), name=grammarLabel(g);
     const rowCount=Math.max(1,examples.length,links.length), count=rowCount+1;
     const displayExamples=Array.from({length:rowCount},(_,i)=>examples[i]||{empty:true});
@@ -247,24 +247,30 @@ function renderGrammar(){
     }).join('');
     return rows+`<tr class="add-example-row" data-id="${esc(g.id)}"><td></td><td><button data-add-example="${esc(g.id)}">＋ 添加例句</button></td><td class="grammar-links"><button type="button" data-link-grammar="${esc(g.id)}">＋ 关联语法</button></td><td></td></tr>`
   }).join(''):`<tr><td colspan="5" class="empty">${q?'没有匹配记录':sentencesOnly?'还没有收藏句子。':'点击「添加语法」开始记录。'}</td></tr>`;
+  const grammarGroups = gs.filter(g=>g.tag!=='lingua-sentence-collection');
+  const sentenceGroups = gs.filter(g=>g.tag==='lingua-sentence-collection');
+  $('#grammarList').innerHTML = renderRows(grammarGroups);
+  const showSentences = !wordsOnly && (sentencesOnly || (!!q && sentenceGroups.length > 0));
+  $('#sentenceSearchResults').hidden = !showSentences;
+  $('#sentenceList').innerHTML = showSentences ? renderRows(sentenceGroups) : '';
   bindGrammarLinks();
   bindItemSorting();
-  $$('#grammarList [contenteditable]').forEach(cell=>{
+  $$(':is(#grammarList,#sentenceList) [contenteditable]').forEach(cell=>{
     const id=cell.closest('tr').dataset.id;
     cell.oninput=()=>{const g=db.grammar.find(g=>g.id===id);if(cell.dataset.example){const e=g.exampleItems.find(e=>e.id===cell.dataset.example);e[cell.dataset.field]=cell.innerText.replace(/\r/g,'');if(cell.dataset.field==='text'){e.language=speechLanguage(e.text);e.detectedText=e.text.trim()}syncExamples(g)}else g[cell.dataset.field]=cell.innerText.replace(/\r/g,'');persist()};
     cell.onblur=()=>{if(cell.dataset.example&&cell.dataset.field==='text')detectExample(id,cell.dataset.example)};
     cell.onpaste=e=>pasteCells(e,id,Number(cell.dataset.col),cell.dataset.example);
-    cell.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Tab'){e.preventDefault();const all=$$('#grammarList [contenteditable]'),i=all.indexOf(cell),next=all[i+(e.shiftKey?-1:1)];if(next)next.focus();else if(!e.shiftKey)addRow()}if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(cell.dataset.example){const g=db.grammar.find(g=>g.id===id),i=g.exampleItems.findIndex(e=>e.id===cell.dataset.example);if(!g.exampleItems[i+1]){g.exampleItems.push(blankExample());syncExamples(g);persist();renderGrammar()}focusCell(id,Number(cell.dataset.col),g.exampleItems[i+1].id)}else{const next=cell.closest('tr').querySelector('.example-cell [contenteditable]');next?.focus()}}};
+    cell.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Tab'){e.preventDefault();const all=$$(':is(#grammarList,#sentenceList) [contenteditable]'),i=all.indexOf(cell),next=all[i+(e.shiftKey?-1:1)];if(next)next.focus();else if(!e.shiftKey)addRow()}if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(cell.dataset.example){const g=db.grammar.find(g=>g.id===id),i=g.exampleItems.findIndex(e=>e.id===cell.dataset.example);if(!g.exampleItems[i+1]){g.exampleItems.push(blankExample());syncExamples(g);persist();renderGrammar()}focusCell(id,Number(cell.dataset.col),g.exampleItems[i+1].id)}else{const next=cell.closest('tr').querySelector('.example-cell [contenteditable]');next?.focus()}}};
   });
-  $$('#grammarList [data-add-example]').forEach(button=>button.onclick=()=>{const g=db.grammar.find(g=>g.id===button.dataset.addExample),e=blankExample();g.exampleItems.push(e);syncExamples(g);persist();renderGrammar();focusCell(g.id,2,e.id)});
-  $$('#grammarList [data-delete-example]').forEach(button=>button.onclick=()=>{const id=button.closest('tr').dataset.id;if(!confirm('删除这条例句及其翻译？'))return;removeExample(id,button.dataset.deleteExample);persist();renderGrammar();toast('例句已删除')});
-  $$('#grammarList [data-pronounce]').forEach(button=>button.onclick=async()=>{const id=button.closest('tr').dataset.id,g=db.grammar.find(g=>g.id===id),e=g.exampleItems.find(e=>e.id===button.dataset.pronounce),kind=button.dataset.kind,text=e[kind].trim();if(!text){toast(kind==='text'?'请先填写这条例句':'请先填写这条翻译');return}button.disabled=true;try{if(kind==='text'){if(e.detectedText!==text||!e.language)await detectExample(id,e.id);speak(text,e.language||speechLanguage(text))}else speak(text,speechLanguage(text))}finally{button.disabled=false}});
-  $$('#grammarList .grammar-title-cell .grammar-grip').forEach(handle=>{const id=handle.closest('tr').dataset.id;handle.ondragstart=e=>{dragId=id;e.dataTransfer.setData('text/plain',id);$$('#grammarList tr[data-id]').filter(tr=>tr.dataset.id===id).forEach(tr=>tr.classList.add('dragging'))};handle.ondragend=()=>{dragId=null;$$('#grammarList .dragging').forEach(tr=>tr.classList.remove('dragging'))}});
+  $$(':is(#grammarList,#sentenceList) [data-add-example]').forEach(button=>button.onclick=()=>{const g=db.grammar.find(g=>g.id===button.dataset.addExample),e=blankExample();g.exampleItems.push(e);syncExamples(g);persist();renderGrammar();focusCell(g.id,2,e.id)});
+  $$(':is(#grammarList,#sentenceList) [data-delete-example]').forEach(button=>button.onclick=()=>{const id=button.closest('tr').dataset.id;if(!confirm('删除这条例句及其翻译？'))return;removeExample(id,button.dataset.deleteExample);persist();renderGrammar();toast('例句已删除')});
+  $$(':is(#grammarList,#sentenceList) [data-pronounce]').forEach(button=>button.onclick=async()=>{const id=button.closest('tr').dataset.id,g=db.grammar.find(g=>g.id===id),e=g.exampleItems.find(e=>e.id===button.dataset.pronounce),kind=button.dataset.kind,text=e[kind].trim();if(!text){toast(kind==='text'?'请先填写这条例句':'请先填写这条翻译');return}button.disabled=true;try{if(kind==='text'){if(e.detectedText!==text||!e.language)await detectExample(id,e.id);speak(text,e.language||speechLanguage(text))}else speak(text,speechLanguage(text))}finally{button.disabled=false}});
+  $$(':is(#grammarList,#sentenceList) .grammar-title-cell .grammar-grip').forEach(handle=>{const id=handle.closest('tr').dataset.id;handle.ondragstart=e=>{dragId=id;e.dataTransfer.setData('text/plain',id);$$(':is(#grammarList,#sentenceList) tr[data-id]').filter(tr=>tr.dataset.id===id).forEach(tr=>tr.classList.add('dragging'))};handle.ondragend=()=>{dragId=null;$$(':is(#grammarList,#sentenceList) .dragging').forEach(tr=>tr.classList.remove('dragging'))}});
   bindGrammarDrops();
 }
 
 function bindGrammarDrops() {
-  for (const row of $$('#grammarList tr[data-id]')) {
+  for (const row of $$(':is(#grammarList,#sentenceList) tr[data-id]')) {
     row.ondragover = event => {
       if (!dragId) return;
       event.preventDefault();
@@ -284,7 +290,7 @@ function bindGrammarDrops() {
   }
 }
 function bindItemSorting() {
-  for (const handle of $$('#grammarList [data-example-drag], #grammarList [data-link-handle]')) {
+  for (const handle of $$(':is(#grammarList,#sentenceList) [data-example-drag], :is(#grammarList,#sentenceList) [data-link-handle]')) {
     const link = handle.hasAttribute('data-link-handle');
     const selector = link ? '[data-link-order]' : 'tr[data-example-id]:not([data-example-id=""])';
     const source = handle.closest(selector);
@@ -319,7 +325,7 @@ function bindItemSorting() {
       if (!destination) return;
       const grammar = db.grammar.find(item => item.id === grammarId);
       if (link) {
-        const cells = $$('#grammarList [data-link-order]').filter(cell => cell.closest('tr').dataset.id === grammarId);
+        const cells = $$(':is(#grammarList,#sentenceList) [data-link-order]').filter(cell => cell.closest('tr').dataset.id === grammarId);
         const slots = cells.map(cell => cell.dataset.linkOrder);
         const from = cells.indexOf(source), to = cells.indexOf(destination);
         [slots[from], slots[to]] = [slots[to], slots[from]];
@@ -494,7 +500,7 @@ function renderWords() {
   const words = !sentencesOnly && (wordsOnly || query) ? db.words.filter(word => [word.text, word.examples?.length ? '' : word.meaning,
     ...(Array.isArray(word.examples) ? word.examples.map(example => [example.text,example.note].join(' ')) : [])
   ].join(' ').toLowerCase().includes(query)) : [];
-  $('#grammarTable').hidden = wordsOnly;
+  $('#grammarTable').hidden = wordsOnly || sentencesOnly;
   $('#wordSearchResults').hidden = sentencesOnly || (!wordsOnly && !words.length);
   $('#wordList').innerHTML = words.length ? words.map(word => {
     const examples = Array.isArray(word.examples) ? word.examples : [];
@@ -742,7 +748,7 @@ function jumpToGrammar(id){
   updateCollectionButtons();
   $('#search').value='';
   renderGrammar();
-  const row=$$('#grammarList .grammar-start').find(item=>item.dataset.id===id);
+  const row=$$(':is(#grammarList,#sentenceList) .grammar-start').find(item=>item.dataset.id===id);
   if(!row)return;
   row.classList.add('grammar-highlight');
   row.scrollIntoView({block:'center',inline:'nearest'});
