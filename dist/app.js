@@ -5,7 +5,7 @@ const uid=()=>crypto.randomUUID();let db,api={key:'',region:''},source='en',time
 try{db=JSON.parse(localStorage.getItem('lingua-v1'))}catch{}if(!db||!Array.isArray(db.grammar)||!Array.isArray(db.words))db={grammar:[],words:[]};
 function toast(text){$('#toast').textContent=text;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',3500)}
 function persist(){try{localStorage.setItem('lingua-v1',JSON.stringify(db));$('#saveState').textContent='已自动保存';return true}catch{$('#saveState').textContent='保存失败，请导出备份';toast('浏览器存储不可用，请导出备份');return false}}
-function view(name){if(name==='settings'&&!translatorAccess.owner)return;document.body.classList.toggle('grammar-workspace',name==='grammar');document.body.classList.toggle('words-workspace',name==='words');$$('.view').forEach(el=>el.hidden=el.id!==name);$$('nav button').forEach(el=>el.classList.toggle('active',el.dataset.view===name));if(name==='grammar')renderGrammar();if(name==='words')renderWords();if(name==='dictation')refreshDictationProgress()}
+function view(name){if(name==='words')name='grammar';if(name==='settings'&&!translatorAccess.owner)return;document.body.classList.toggle('grammar-workspace',name==='grammar');$$('.view').forEach(el=>el.hidden=el.id!==name);$$('nav button').forEach(el=>el.classList.toggle('active',el.dataset.view===name));if(name==='grammar')renderGrammar();if(name==='words')renderWords();if(name==='dictation')refreshDictationProgress()}
 $$('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view));
 let translatorAccess = { owner: false, configured: false, shared: false };
 const apiSettingsLinks = $$('[data-view="settings"]');
@@ -222,6 +222,7 @@ function savedTranslations(example) {
   }).join('\n');
 }
 function renderGrammar(){
+  renderWords();
   const q=$('#search').value.trim().toLowerCase();db.grammar.forEach(syncExamples);
   const gs=db.grammar.filter(g=>[...fields.map(k=>g[k]||''),...g.exampleItems.map(e=>e.note)].join(' ').toLowerCase().includes(q));
   $('#grammarList').innerHTML=gs.length?gs.map(g=>{
@@ -451,12 +452,12 @@ fetch('/.auth/me', { cache: 'no-store' })
   })
   .catch(() => {});
 
-$('#wordSearch').oninput = renderWords;
 function renderWords() {
-  const query = $('#wordSearch').value.trim().toLowerCase();
-  const words = db.words.filter(word => [word.text, word.meaning,
+  const query = $('#search').value.trim().toLowerCase();
+  const words = query ? db.words.filter(word => [word.text, word.meaning,
     ...(Array.isArray(word.examples) ? word.examples.map(example => example.text) : [])
-  ].join(' ').toLowerCase().includes(query));
+  ].join(' ').toLowerCase().includes(query)) : [];
+  $('#wordSearchResults').hidden = !words.length;
   $('#wordList').innerHTML = words.length ? words.map(word => {
     const examples = Array.isArray(word.examples) ? word.examples : [];
     return `<tr><td>${highlightMatch(word.text,query)}</td><td><div class="word-meaning" contenteditable="plaintext-only" role="textbox" aria-label="编辑释义" aria-multiline="true" data-word-meaning="${esc(word.id)}">${highlightMatch(word.meaning,query)}</div></td><td>${examples.map(example =>

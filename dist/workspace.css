@@ -103,3 +103,8 @@ body{margin:0;height:100dvh;overflow:hidden}aside{width:172px;padding:26px 14px}
 #wordTable thead th{position:sticky;top:0;z-index:1;background:#e3f2ff}
 #wordTable mark{background:#ffe28a;color:inherit;border-radius:2px}
 @media(max-width:650px){.words-workspace #words .heading{margin:8px 0;gap:8px}.words-workspace #words .heading h1{font-size:18px}.words-workspace #words .heading p{display:none}}
+
+#wordSearchResults{margin-top:16px}
+#wordSearchResults[hidden]{display:none}
+#wordSearchResults h2{font-size:18px;margin:0;padding:10px;background:#e3f2ff}
+#wordSearchResults #wordTable{min-width:740px}
