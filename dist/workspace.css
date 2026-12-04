@@ -108,3 +108,16 @@ body{margin:0;height:100dvh;overflow:hidden}aside{width:172px;padding:26px 14px}
 #wordSearchResults[hidden]{display:none}
 #wordSearchResults h2{font-size:18px;margin:0;padding:10px;background:#e3f2ff}
 #wordSearchResults #wordTable{min-width:740px}
+
+#wordTable th:nth-child(1),#wordTable th:nth-child(2){width:20%}
+#wordTable th:nth-child(3){width:auto}
+#wordTable th:last-child{width:9%}
+#wordTable [contenteditable]{font-size:18px;line-height:1.65;white-space:pre-wrap;min-height:1.65em;padding:3px 4px;overflow-wrap:anywhere}
+#wordTable [contenteditable]:focus{outline:2px solid #76b4dd;outline-offset:-2px}
+#wordTable .word-example-line{display:flex;align-items:baseline;gap:4px}
+#wordTable .word-example-line [contenteditable]{flex:1;min-width:0}
+#wordTable .word-title{vertical-align:top}
+#wordTable button{font-size:12px;color:#287aa9;padding:3px 6px}
+#wordTable td{border:1px solid #dcecf7}
+#wordTable td:last-child{vertical-align:middle}
+#showWordsOnly[aria-pressed="true"]{background:#216a99;color:white}

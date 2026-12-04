@@ -452,34 +452,87 @@ fetch('/.auth/me', { cache: 'no-store' })
   })
   .catch(() => {});
 
+let wordsOnly = false;
+$('#showWordsOnly').onclick = () => {
+  wordsOnly = !wordsOnly;
+  $('#showWordsOnly').textContent = wordsOnly ? '返回语法' : '只看生词';
+  $('#showWordsOnly').setAttribute('aria-pressed', String(wordsOnly));
+  renderGrammar();
+};
+
+function wordEditor(value, wordId, field, label, query, index) {
+  return `<div contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${label}"
+    data-edit-word="${esc(wordId)}" data-word-field="${field}" ${index === undefined ? '' : `data-example-index="${index}"` }>${highlightMatch(value,query)}</div>`;
+}
+
 function renderWords() {
   const query = $('#search').value.trim().toLowerCase();
-  const words = query ? db.words.filter(word => [word.text, word.meaning,
+  const words = wordsOnly || query ? db.words.filter(word => [word.text, word.meaning,
     ...(Array.isArray(word.examples) ? word.examples.map(example => example.text) : [])
   ].join(' ').toLowerCase().includes(query)) : [];
-  $('#wordSearchResults').hidden = !words.length;
+  $('#grammarTable').hidden = wordsOnly;
+  $('#wordSearchResults').hidden = !wordsOnly && !words.length;
   $('#wordList').innerHTML = words.length ? words.map(word => {
     const examples = Array.isArray(word.examples) ? word.examples : [];
-    return `<tr><td>${highlightMatch(word.text,query)}</td><td><div class="word-meaning" contenteditable="plaintext-only" role="textbox" aria-label="编辑释义" aria-multiline="true" data-word-meaning="${esc(word.id)}">${highlightMatch(word.meaning,query)}</div></td><td>${examples.map(example =>
-      `<div class="word-example">${highlightMatch(example.text,query)}</div>`).join('')}</td>
-      <td><button type="button" data-word-audio="${esc(word.id)}" aria-label="朗读单词">◖))</button>
-      <button type="button" data-word-delete="${esc(word.id)}">移除</button></td></tr>`;
+    const displayed = examples.length ? examples : [null];
+    const count = displayed.length + 1;
+    const rows = displayed.map((example,index) => `<tr>
+      ${index === 0 ? `<td rowspan="${count}" class="word-title">
+        ${wordEditor(word.text,word.id,'text','编辑生词',query)}
+        <button type="button" data-word-audio="${esc(word.id)}" aria-label="朗读单词">◖))</button>
+        <button type="button" data-word-delete="${esc(word.id)}">移除生词</button></td>
+        <td rowspan="${count}">${wordEditor(word.meaning,word.id,'meaning','编辑释义',query)}</td>` : ''}
+      <td class="word-example-cell">${example ? `<div class="word-example-line"><span aria-hidden="true">・</span>
+        ${wordEditor(example.text,word.id,'example','编辑例句',query,index)}
+        <button type="button" data-word-example-delete="${esc(word.id)}" data-example-index="${index}" aria-label="删除例句">×</button></div>` : ''}</td>
+      <td>${example ? `<button type="button" data-word-example-audio="${esc(word.id)}" data-example-index="${index}" aria-label="朗读例句">◖))</button>` : ''}</td></tr>`).join('');
+    return rows + `<tr><td><button type="button" data-word-add-example="${esc(word.id)}">＋ 添加例句</button></td><td></td></tr>`;
   }).join('') : `<tr><td colspan="4" class="empty">${query ? '没有匹配记录' : '还没有收藏单词。'}</td></tr>`;
-  for (const cell of $$('#wordList [data-word-meaning]')) cell.oninput = () => {
-    const word = db.words.find(item => item.id === cell.dataset.wordMeaning);
+
+  for (const cell of $$('#wordList [data-edit-word]')) cell.oninput = () => {
+    const word = db.words.find(item => item.id === cell.dataset.editWord);
     if (!word) return;
-    const previous = word.meaning;
-    word.meaning = cell.innerText.replace(/\r/g, '').trimEnd();
+    const field = cell.dataset.wordField;
+    const target = field === 'example' ? word.examples[Number(cell.dataset.exampleIndex)] : word;
+    const key = field === 'meaning' ? 'meaning' : 'text';
+    const previous = target[key], previousLanguage = target.lang;
+    target[key] = cell.innerText.replace(/\r/g, '');
+    if (key === 'text') target.lang = speechLanguage(target.text);
     if (!persist()) {
-      word.meaning = previous;
+      target[key] = previous;
+      target.lang = previousLanguage;
       cell.textContent = previous;
     }
   };
-  for (const button of $$('[data-word-audio]')) button.onclick = () => {
+  for (const button of $$('#wordList [data-word-audio]')) button.onclick = () => {
     const word = db.words.find(item => item.id === button.dataset.wordAudio);
     if (word) speak(word.text, word.lang || speechLanguage(word.text));
   };
-  for (const button of $$('[data-word-delete]')) button.onclick = () => {
+  for (const button of $$('#wordList [data-word-example-audio]')) button.onclick = () => {
+    const word = db.words.find(item => item.id === button.dataset.wordExampleAudio);
+    const example = word?.examples?.[Number(button.dataset.exampleIndex)];
+    if (example) speak(example.text, example.lang || speechLanguage(example.text));
+  };
+  for (const button of $$('#wordList [data-word-add-example]')) button.onclick = () => {
+    const word = db.words.find(item => item.id === button.dataset.wordAddExample);
+    const previous = word.examples;
+    word.examples = [...(Array.isArray(previous) ? previous : []), {text:'',lang:''}];
+    if (!persist()) {word.examples=previous;return;}
+    renderWords();
+    const editors = $$('#wordList [data-edit-word]').filter(cell =>
+      cell.dataset.editWord === word.id && cell.dataset.wordField === 'example');
+    editors.at(-1)?.focus();
+  };
+  for (const button of $$('#wordList [data-word-example-delete]')) button.onclick = () => {
+    if (!confirm('删除这条例句？')) return;
+    const word = db.words.find(item => item.id === button.dataset.wordExampleDelete);
+    const previous = word.examples;
+    word.examples = previous.filter((_,index) => index !== Number(button.dataset.exampleIndex));
+    if (!persist()) word.examples = previous;
+    renderWords();
+  };
+  for (const button of $$('#wordList [data-word-delete]')) button.onclick = () => {
+    if (!confirm('移除这个生词及其全部例句？')) return;
     const previous = db.words;
     db.words = previous.filter(word => word.id !== button.dataset.wordDelete);
     if (!persist()) db.words = previous;
