@@ -873,8 +873,40 @@ $('#showMoveGrammar').onclick=()=>{
     }
   };
 
-  // 第一次保存允许创建文件。已有文件须先加载，再修改和保存。
+  const versionKey = 'lingua-cloud-version';
   let cloudVersion = null;
+  try { cloudVersion = localStorage.getItem(versionKey); } catch {}
+  function rememberCloudVersion(version) {
+    cloudVersion = version;
+    try {
+      if (version) localStorage.setItem(versionKey, version);
+      else localStorage.removeItem(versionKey);
+    } catch {}
+  }
+  const remoteBackupKey = 'lingua-cloud-before-save';
+  const remoteBackupButton = document.createElement('button');
+  remoteBackupButton.type = 'button';
+  remoteBackupButton.textContent = '下载云端覆盖前备份';
+  remoteBackupButton.hidden = true;
+  backupButton.after(remoteBackupButton);
+  try { remoteBackupButton.hidden = !localStorage.getItem(remoteBackupKey); } catch {}
+  remoteBackupButton.onclick = () => {
+    try {
+      const snapshot = JSON.parse(localStorage.getItem(remoteBackupKey));
+      if (!snapshot?.data) throw Error('没有云端覆盖前备份');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot.data,null,2)], {type:'application/json'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'lingua-cloud-before-save-' + snapshot.createdAt.slice(0,10) + '.json';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    } catch (error) { alert(error.message); }
+  };
+  function cloudCount(data) {
+    const examples = data.grammar.reduce((sum,item) => sum + (Array.isArray(item.exampleItems)
+      ? item.exampleItems.filter(example=>example.text?.trim()).length : Number(Boolean(item.examples?.trim()))),0);
+    return data.grammar.length + ' 条语法、' + examples + ' 条例句、' + data.words.length + ' 个生词';
+  }
 
   async function requestCloud(options) {
     const response = await fetch('/api/study-data', options);
@@ -882,7 +914,7 @@ $('#showMoveGrammar').onclick=()=>{
       throw new Error('请先用有 owner 角色的 GitHub 账号登录');
     }
     if (response.status === 409) {
-      throw new Error('本次没有保存到云端，本地记录仍在。云端已有记录或版本已变化。请先导出备份，再决定是否加载云端记录。');
+      throw new Error('保存期间云端出现了更新，本次未保存。本地记录仍在，请再次点击「保存到云端」检查差异。');
     }
 
     const result = await response.json().catch(() => null);
@@ -906,16 +938,33 @@ $('#showMoveGrammar').onclick=()=>{
   }
 
   saveButton.onclick = () => run(async () => {
+    const remote = await requestCloud({cache:'no-store'});
+    if (remote.data !== null && (!Array.isArray(remote.data?.grammar) || !Array.isArray(remote.data?.words))) {
+      throw Error('云端记录格式不正确，本次未保存');
+    }
+    const data = JSON.parse(JSON.stringify({grammar:db.grammar,words:db.words}));
+    if (remote.data !== null &&
+        JSON.stringify([remote.data.grammar,remote.data.words]) === JSON.stringify([data.grammar,data.words])) {
+      rememberCloudVersion(remote.version);
+      alert('本地和云端记录一致，已同步。');
+      return;
+    }
+    if (remote.data !== null && remote.version !== cloudVersion) {
+      if (!confirm('本地：' + cloudCount(data) + '\n云端：' + cloudCount(remote.data) +
+        '\n\n云端有不同的记录，或此浏览器尚未确认过云端版本。要用当前本地记录覆盖云端吗？继续前会保留云端覆盖前备份。')) return;
+      try {
+        localStorage.setItem(remoteBackupKey,JSON.stringify({createdAt:new Date().toISOString(),data:remote.data}));
+      } catch {
+        throw Error('无法保存云端覆盖前备份，本次未保存。');
+      }
+      remoteBackupButton.hidden = false;
+    }
     const result = await requestCloud({
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: { grammar: db.grammar, words: db.words },
-        version: cloudVersion
-      })
+      method:'PUT',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({data,version:remote.version})
     });
-
-    cloudVersion = result.version;
+    rememberCloudVersion(result.version);
     alert('已保存到云端');
   });
 
@@ -931,7 +980,7 @@ $('#showMoveGrammar').onclick=()=>{
       throw new Error('云端记录格式不正确');
     }
     if (JSON.stringify([grammar, words]) === JSON.stringify([db.grammar, db.words])) {
-      cloudVersion = result.version;
+      rememberCloudVersion(result.version);
       alert('本地和云端记录一致。');
       return;
     }
@@ -958,7 +1007,7 @@ $('#showMoveGrammar').onclick=()=>{
       throw new Error('浏览器保存失败，本地记录已恢复');
     }
 
-    cloudVersion = result.version;
+    rememberCloudVersion(result.version);
     renderGrammar();
     renderWords();
     alert('已从云端加载');
